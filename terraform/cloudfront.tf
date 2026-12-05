@@ -25,6 +25,37 @@ resource "aws_cloudfront_distribution" "main" {
     }
   }
 
+  dynamic "origin" {
+    for_each = var.path_projects
+    content {
+      domain_name = origin.value
+      origin_id   = "project-${origin.key}"
+      custom_origin_config {
+        http_port              = 80
+        https_port             = 443
+        origin_protocol_policy = "https-only"
+        origin_ssl_protocols   = ["TLSv1.2"]
+      }
+    }
+  }
+
+  dynamic "ordered_cache_behavior" {
+    for_each = flatten([for k, _ in var.path_projects : ["/${k}", "/${k}/*"]])
+    content {
+      path_pattern             = ordered_cache_behavior.value
+      target_origin_id         = "project-${split("/", ordered_cache_behavior.value)[1]}"
+      viewer_protocol_policy   = "redirect-to-https"
+      allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+      cached_methods           = ["GET", "HEAD"]
+      cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
+      origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_but_host.id
+      function_association {
+        event_type   = "viewer-request"
+        function_arn = aws_cloudfront_function.strip_prefix.arn
+      }
+    }
+  }
+
   default_cache_behavior {
     target_origin_id       = "frontend"
     viewer_protocol_policy = "redirect-to-https"
